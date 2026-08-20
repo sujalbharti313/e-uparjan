@@ -1,0 +1,507 @@
+// ============================================================
+// e-Uparjan Sprint 5 — Prisma Schema
+// Database: PostgreSQL
+// ORM: Prisma 5
+//
+// Architecture:
+//   Frontend → Backend API (Sprint 6) → This Database → AI Engine (Sprint 7)
+//
+// IMPORTANT: Government-defined productivity norms are stored
+// as reference values only. They must NOT be modified by the
+// application logic, operators, or AI engine.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ────────────────────────────────────────────────────────────
+// ENUMERATIONS
+// ────────────────────────────────────────────────────────────
+
+enum RegistrationStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum ScheduleStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AssignmentSource {
+  MANUAL
+  SYSTEM
+  AI
+}
+
+enum TokenStatus {
+  GENERATED
+  WAITING
+  CALLED
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum ArrivalStatus {
+  NOT_ARRIVED
+  ARRIVED
+}
+
+enum QueueStatus {
+  WAITING
+  IN_SERVICE
+  COMPLETED
+  CANCELLED
+}
+
+enum TransactionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum CapacityStatus {
+  NORMAL
+  MODERATE
+  HIGH_LOAD
+  CRITICAL
+}
+
+enum NotificationType {
+  REGISTRATION
+  SCHEDULE
+  TOKEN
+  PROCUREMENT
+  CAPACITY
+  SYSTEM
+}
+
+enum UserRole {
+  FARMER
+  CENTRE_OPERATOR
+  DISTRICT_OFFICER
+  STATE_ADMIN
+  SYSTEM_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CentreStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+  CLOSED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum OwnershipType {
+  SELF_OWNED
+  LEASED
+  SHARED
+}
+
+enum IrrigationType {
+  RAINFED
+  CANAL
+  BOREWELL
+  DRIP
+  SPRINKLER
+}
+
+enum CropSeason {
+  KHARIF
+  RABI
+  ZAID
+}
+
+enum WindowStatus {
+  PRIMARY
+  BUFFER_1
+  BUFFER_2
+  COMPLETED
+}
+
+// ────────────────────────────────────────────────────────────
+// FARMERS
+// ────────────────────────────────────────────────────────────
+
+/// Registered farmer — core identity record from Kisan Panjiyan
+model Farmer {
+  id                 String             @id @default(cuid())
+  registrationId     String             @unique @map("registration_id")
+  fullName           String             @map("full_name")
+  fatherName         String             @map("father_name")
+  gender             Gender
+  dateOfBirth        DateTime           @map("date_of_birth")
+  mobileNumber       String             @unique @map("mobile_number")
+  aadhaarHash        String?            @map("aadhaar_hash")  // Store hash only, never raw Aadhaar
+  district           String
+  tehsil             String
+  village            String
+  address            String
+  registrationDate   DateTime           @default(now()) @map("registration_date")
+  registrationStatus RegistrationStatus @default(PENDING) @map("registration_status")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  // Relations
+  landRecords        FarmerLandRecord[]
+  cropRecords        FarmerCropRecord[]
+  preferredCentres   FarmerPreferredCentre[]
+  schedules          ProcurementSchedule[]
+  tokens             Token[]
+  queueRecords       QueueRecord[]
+  transactions       ProcurementTransaction[]
+  notifications      Notification[]
+
+  @@index([mobileNumber])
+  @@index([district])
+  @@map("farmers")
+}
+
+// ────────────────────────────────────────────────────────────
+// FARMER LAND RECORDS
+// ────────────────────────────────────────────────────────────
+
+/// Agricultural land registered by the farmer (Khasra / Revenue records)
+model FarmerLandRecord {
+  id             String        @id @default(cuid())
+  farmerId       String        @map("farmer_id")
+  surveyNumber   String        @map("survey_number")  // Khasra/Survey number
+  landArea       Decimal       @map("land_area")      // In hectares
+  landUnit       String        @default("HECTARES") @map("land_unit")
+  ownershipType  OwnershipType @map("ownership_type")
+  irrigationType IrrigationType @map("irrigation_type")
+  district       String
+  tehsil         String
+  village        String
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  farmer         Farmer        @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId])
+  @@map("farmer_land_records")
+}
+
+// ────────────────────────────────────────────────────────────
+// FARMER CROP RECORDS
+// ────────────────────────────────────────────────────────────
+
+/// Crop declared by the farmer for MSP procurement
+/// IMPORTANT: productivity_norm_reference stores the official government value
+/// as received from the configuration. It must NOT be modified by the system.
+model FarmerCropRecord {
+  id                        String     @id @default(cuid())
+  farmerId                  String     @map("farmer_id")
+  cropName                  String     @map("crop_name")
+  season                    CropSeason
+  cultivatedArea            Decimal    @map("cultivated_area")    // In hectares
+  estimatedQuantity         Decimal    @map("estimated_quantity") // In metric tonnes
+  productivityNormReference String?    @map("productivity_norm_reference")
+  // ^ Stores the applicable official government MSP productivity reference.
+  // This is READ-ONLY once set. The system does NOT compute or modify this.
+  createdAt                 DateTime   @default(now()) @map("created_at")
+  updatedAt                 DateTime   @updatedAt @map("updated_at")
+
+  farmer       Farmer                @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  schedules    ProcurementSchedule[]
+  transactions ProcurementTransaction[]
+
+  @@index([farmerId])
+  @@map("farmer_crop_records")
+}
+
+// ────────────────────────────────────────────────────────────
+// PROCUREMENT CENTRES
+// ────────────────────────────────────────────────────────────
+
+/// Government MSP Procurement Centre
+model ProcurementCentre {
+  id               String       @id @default(cuid())
+  centreCode       String       @unique @map("centre_code")
+  centreName       String       @map("centre_name")
+  district         String
+  tehsil           String
+  village          String?
+  address          String
+  latitude         Decimal?     // For future mapping
+  longitude        Decimal?
+  contactNumber    String?      @map("contact_number")
+  operationalStatus CentreStatus @default(ACTIVE) @map("operational_status")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  farmerPreferences FarmerPreferredCentre[]
+  capacityRecords   ProcurementCapacity[]
+  schedules         ProcurementSchedule[]
+  tokens            Token[]
+  queueRecords      QueueRecord[]
+  transactions      ProcurementTransaction[]
+  operators         User[]
+
+  @@index([district])
+  @@map("procurement_centres")
+}
+
+// ────────────────────────────────────────────────────────────
+// FARMER PREFERRED CENTRES
+// ────────────────────────────────────────────────────────────
+
+/// The 5 preferred procurement centres selected during Kisan Panjiyan.
+/// This is a critical input for the future AI scheduling engine.
+/// Priority 1 = most preferred, Priority 5 = least preferred.
+model FarmerPreferredCentre {
+  id        String   @id @default(cuid())
+  farmerId  String   @map("farmer_id")
+  centreId  String   @map("centre_id")
+  priority  Int      // Must be 1–5
+
+  farmer    Farmer            @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  centre    ProcurementCentre @relation(fields: [centreId], references: [id])
+
+  // A farmer cannot have duplicate priorities or duplicate centre selections
+  @@unique([farmerId, priority])
+  @@unique([farmerId, centreId])
+  @@index([farmerId])
+  @@index([centreId])
+  @@map("farmer_preferred_centres")
+}
+
+// ────────────────────────────────────────────────────────────
+// PROCUREMENT CAPACITY
+// ────────────────────────────────────────────────────────────
+
+/// Daily capacity record for a procurement centre.
+/// Used by the scheduling engine to evaluate availability.
+model ProcurementCapacity {
+  id                String         @id @default(cuid())
+  centreId          String         @map("centre_id")
+  date              DateTime       @db.Date
+  totalCapacity     Int            @map("total_capacity")     // In trolleys
+  reservedCapacity  Int            @default(0) @map("reserved_capacity")
+  allocatedCapacity Int            @default(0) @map("allocated_capacity")
+  utilizedCapacity  Int            @default(0) @map("utilized_capacity")
+  remainingCapacity Int            @map("remaining_capacity")
+  capacityStatus    CapacityStatus @default(NORMAL) @map("capacity_status")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  centre ProcurementCentre @relation(fields: [centreId], references: [id])
+
+  @@unique([centreId, date])
+  @@index([centreId, date])
+  @@map("procurement_capacity")
+}
+
+// ────────────────────────────────────────────────────────────
+// PROCUREMENT SCHEDULES
+// ────────────────────────────────────────────────────────────
+
+/// The assigned procurement schedule for a farmer.
+/// Includes primary date and additional 2-day buffer window.
+/// assignment_source tracks whether assignment was manual, system, or AI.
+model ProcurementSchedule {
+  id                  String           @id @default(cuid())
+  farmerId            String           @map("farmer_id")
+  centreId            String           @map("centre_id")
+  cropId              String           @map("crop_id")
+  primaryDate         DateTime         @map("primary_date") @db.Date
+  reportingStartTime  String           @map("reporting_start_time") // e.g. "09:00"
+  reportingEndTime    String           @map("reporting_end_time")   // e.g. "12:00"
+  bufferDay1          DateTime         @map("buffer_day_1") @db.Date
+  bufferDay2          DateTime         @map("buffer_day_2") @db.Date
+  currentWindow       WindowStatus     @default(PRIMARY) @map("current_window")
+  scheduleStatus      ScheduleStatus   @default(PENDING) @map("schedule_status")
+  assignmentSource    AssignmentSource @default(SYSTEM) @map("assignment_source")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  farmer       Farmer               @relation(fields: [farmerId], references: [id])
+  centre       ProcurementCentre    @relation(fields: [centreId], references: [id])
+  crop         FarmerCropRecord     @relation(fields: [cropId], references: [id])
+  tokens       Token[]
+  transactions ProcurementTransaction[]
+
+  @@unique([farmerId, primaryDate])
+  @@index([farmerId])
+  @@index([centreId, primaryDate])
+  @@map("procurement_schedules")
+}
+
+// ────────────────────────────────────────────────────────────
+// TOKENS
+// ────────────────────────────────────────────────────────────
+
+/// Procurement token assigned to a farmer for a specific date
+model Token {
+  id            String      @id @default(cuid())
+  tokenNumber   String      @unique @map("token_number")
+  farmerId      String      @map("farmer_id")
+  scheduleId    String      @map("schedule_id")
+  centreId      String      @map("centre_id")
+  tokenDate     DateTime    @map("token_date") @db.Date
+  tokenStatus   TokenStatus @default(GENERATED) @map("token_status")
+  queuePosition Int?        @map("queue_position")
+  issuedAt      DateTime    @default(now()) @map("issued_at")
+  calledAt      DateTime?   @map("called_at")
+  completedAt   DateTime?   @map("completed_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  farmer      Farmer              @relation(fields: [farmerId], references: [id])
+  schedule    ProcurementSchedule @relation(fields: [scheduleId], references: [id])
+  centre      ProcurementCentre   @relation(fields: [centreId], references: [id])
+  queueRecord QueueRecord?
+  transaction ProcurementTransaction?
+
+  @@index([farmerId])
+  @@index([centreId, tokenDate])
+  @@map("tokens")
+}
+
+// ────────────────────────────────────────────────────────────
+// QUEUE RECORDS
+// ────────────────────────────────────────────────────────────
+
+/// Tracks farmer arrival and queue position at the centre on procurement day
+model QueueRecord {
+  id               String        @id @default(cuid())
+  centreId         String        @map("centre_id")
+  farmerId         String        @map("farmer_id")
+  tokenId          String        @unique @map("token_id")
+  queueDate        DateTime      @map("queue_date") @db.Date
+  queuePosition    Int           @map("queue_position")
+  arrivalStatus    ArrivalStatus @default(NOT_ARRIVED) @map("arrival_status")
+  queueStatus      QueueStatus   @default(WAITING) @map("queue_status")
+  arrivalTime      DateTime?     @map("arrival_time")
+  serviceStartTime DateTime?     @map("service_start_time")
+  serviceEndTime   DateTime?     @map("service_end_time")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  centre ProcurementCentre  @relation(fields: [centreId], references: [id])
+  farmer Farmer             @relation(fields: [farmerId], references: [id])
+  token  Token              @relation(fields: [tokenId], references: [id])
+
+  @@index([centreId, queueDate])
+  @@map("queue_records")
+}
+
+// ────────────────────────────────────────────────────────────
+// PROCUREMENT TRANSACTIONS
+// ────────────────────────────────────────────────────────────
+
+/// The actual procurement event — crop purchased at MSP
+model ProcurementTransaction {
+  id                  String            @id @default(cuid())
+  farmerId            String            @map("farmer_id")
+  centreId            String            @map("centre_id")
+  scheduleId          String            @map("schedule_id")
+  tokenId             String?           @unique @map("token_id")
+  cropId              String            @map("crop_id")
+  procurementDate     DateTime          @map("procurement_date") @db.Date
+  quantityMT          Decimal           @map("quantity_mt")
+  transactionStatus   TransactionStatus @default(PENDING) @map("transaction_status")
+  completedAt         DateTime?         @map("completed_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  farmer   Farmer              @relation(fields: [farmerId], references: [id])
+  centre   ProcurementCentre   @relation(fields: [centreId], references: [id])
+  schedule ProcurementSchedule @relation(fields: [scheduleId], references: [id])
+  token    Token?              @relation(fields: [tokenId], references: [id])
+  crop     FarmerCropRecord    @relation(fields: [cropId], references: [id])
+
+  @@index([centreId, procurementDate])
+  @@index([farmerId])
+  @@map("procurement_transactions")
+}
+
+// ────────────────────────────────────────────────────────────
+// NOTIFICATIONS
+// ────────────────────────────────────────────────────────────
+
+/// Farmer-facing notifications generated by the system
+model Notification {
+  id               String           @id @default(cuid())
+  farmerId         String           @map("farmer_id")
+  title            String
+  message          String
+  notificationType NotificationType @map("notification_type")
+  isRead           Boolean          @default(false) @map("is_read")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId])
+  @@map("notifications")
+}
+
+// ────────────────────────────────────────────────────────────
+// USERS / OPERATORS
+// ────────────────────────────────────────────────────────────
+
+/// System users — farmers, centre operators, government officials
+/// Full authentication is NOT implemented in Sprint 5.
+/// This table is the foundation for Sprint 6 auth layer.
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  mobileNumber String?    @unique @map("mobile_number")
+  email        String?    @unique
+  role         UserRole
+  centreId     String?    @map("centre_id")  // For CENTRE_OPERATOR only
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  centre    ProcurementCentre? @relation(fields: [centreId], references: [id])
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+// ────────────────────────────────────────────────────────────
+// AUDIT LOGS
+// ────────────────────────────────────────────────────────────
+
+/// Immutable audit trail for important system operations
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?  @map("user_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  description String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}

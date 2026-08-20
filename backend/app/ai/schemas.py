@@ -1,0 +1,151 @@
+# ============================================================
+# e-Uparjan Sprint 7 — AI Engine Input / Output Schemas
+# Pure Python dataclasses — independent of FastAPI/SQLAlchemy.
+# ============================================================
+
+from dataclasses import dataclass, field
+from typing import Optional, List
+from datetime import date
+from enum import Enum
+
+
+# ── Enums ─────────────────────────────────────────────────────
+
+class CandidateStatus(str, Enum):
+    FEASIBLE   = "FEASIBLE"
+    INFEASIBLE = "INFEASIBLE"
+    REJECTED   = "REJECTED"
+
+
+class ConfidenceLevel(str, Enum):
+    HIGH   = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW    = "LOW"
+
+
+class RecommendationStatus(str, Enum):
+    RECOMMENDED  = "RECOMMENDED"
+    FEASIBLE     = "FEASIBLE"
+    INFEASIBLE   = "INFEASIBLE"
+
+
+# ── Input objects ─────────────────────────────────────────────
+
+@dataclass
+class CentreCapacityInput:
+    """Capacity data for one centre on one date."""
+    centre_id:          str
+    centre_name:        str
+    centre_district:    str
+    query_date:         date
+    total_capacity:     int
+    reserved_capacity:  int
+    allocated_capacity: int
+    utilized_capacity:  int
+    remaining_capacity: int
+    is_active:          bool
+
+    @property
+    def utilization_ratio(self) -> float:
+        """Current utilization as a fraction 0–1."""
+        if self.total_capacity <= 0:
+            return 1.0
+        return (self.allocated_capacity + self.utilized_capacity) / self.total_capacity
+
+
+@dataclass
+class PreferredCentreInput:
+    """A single preferred-centre entry for a farmer."""
+    centre_id:   str
+    centre_name: str
+    priority:    int   # 1 = most preferred
+
+
+@dataclass
+class SchedulingRequest:
+    """Complete input to the AI scheduling engine."""
+    farmer_id:          str
+    farmer_name:        str
+    crop_name:          str
+    season:             str
+    estimated_quantity: float    # MT — from farmer crop record
+    preferred_centres:  List[PreferredCentreInput] = field(default_factory=list)
+    procurement_dates:  List[date]                 = field(default_factory=list)
+    # Key: (centre_id, date), Value: CentreCapacityInput
+    capacity_map:       dict                       = field(default_factory=dict)
+
+
+# ── Candidate ─────────────────────────────────────────────────
+
+@dataclass
+class ComponentScores:
+    """Individual scoring components for one candidate."""
+    preference_score:   float = 0.0   # 0–100
+    capacity_score:     float = 0.0   # 0–100
+    load_balance_score: float = 0.0   # 0–100
+    date_score:         float = 0.0   # 0–100
+    final_score:        float = 0.0   # 0–100 (weighted)
+
+
+@dataclass
+class Candidate:
+    """One evaluated centre-date combination."""
+    centre_id:          str
+    centre_name:        str
+    centre_district:    str
+    primary_date:       date
+    buffer_day_1:       date
+    buffer_day_2:       date
+    priority:           int
+    remaining_capacity: int
+    utilization_ratio:  float
+    status:             CandidateStatus = CandidateStatus.FEASIBLE
+    rejection_reason:   Optional[str]   = None
+    scores:             Optional[ComponentScores] = None
+
+
+# ── Recommendation ────────────────────────────────────────────
+
+@dataclass
+class RejectedCandidate:
+    centre_id:    str
+    centre_name:  str
+    primary_date: date
+    status:       CandidateStatus
+    reason:       str
+
+
+@dataclass
+class AIRecommendation:
+    """
+    The output of the AI scheduling decision-support engine.
+    Contains the recommendation, all candidates, and full explanation.
+    """
+    farmer_id:               str
+    farmer_name:             str
+    # Recommended output (None if no feasible option found)
+    recommended_centre_id:   Optional[str]            = None
+    recommended_centre_name: Optional[str]            = None
+    recommended_date:        Optional[date]           = None
+    buffer_day_1:            Optional[date]           = None
+    buffer_day_2:            Optional[date]           = None
+    reporting_start_time:    str                       = "09:00"
+    reporting_end_time:      str                       = "12:00"
+    final_score:             float                     = 0.0
+    confidence:              ConfidenceLevel            = ConfidenceLevel.LOW
+    is_feasible:             bool                       = False
+    # Explanation
+    reasons:                 List[str]                  = field(default_factory=list)
+    component_scores:        Optional[ComponentScores] = None
+    # All evaluated candidates
+    all_candidates:          List[Candidate]            = field(default_factory=list)
+    rejected_candidates:     List[RejectedCandidate]    = field(default_factory=list)
+    # Metadata
+    engine_version:          str                        = "1.0.0-prototype"
+    disclaimer:              str = (
+        "This recommendation is generated by a deterministic, explainable "
+        "multi-criteria decision-support engine. It is NOT a trained machine-learning "
+        "model. Weights are configurable prototype values and do not represent "
+        "official Government policy. Government review and approval is required "
+        "before this recommendation becomes a final procurement schedule."
+    )

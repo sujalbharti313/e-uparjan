@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply font-sans text-gov-gray-800 bg-gov-gray-50;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold leading-tight;
+  }
+
+  input, select, textarea {
+    @apply outline-none;
+  }
+
+  /* Focus ring for accessibility */
+  *:focus-visible {
+    @apply outline-2 outline-offset-2 outline-gov-blue-600;
+  }
+}
+
+@layer components {
+  /* Government portal utility classes */
+  .gov-container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .gov-card {
+    @apply bg-white border border-gov-gray-200 shadow-sm;
+  }
+
+  .gov-section-title {
+    @apply text-lg font-semibold text-gov-blue-800 border-b border-gov-blue-200 pb-2 mb-4;
+  }
+
+  .form-field-error {
+    @apply text-red-600 text-xs mt-1 flex items-center gap-1;
+  }
+
+  /* Print styles */
+  @media print {
+    .no-print {
+      display: none !important;
+    }
+  }
+}

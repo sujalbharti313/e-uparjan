@@ -1,0 +1,25 @@
+{
+  "name": "euparjan-server",
+  "version": "1.0.0",
+  "description": "e-Uparjan Backend — Database Foundation (Sprint 5)",
+  "private": true,
+  "scripts": {
+    "db:generate":  "prisma generate",
+    "db:migrate":   "prisma migrate dev",
+    "db:push":      "prisma db push",
+    "db:seed":      "ts-node prisma/seed.ts",
+    "db:studio":    "prisma studio",
+    "db:reset":     "prisma migrate reset --force",
+    "db:deploy":    "prisma migrate deploy",
+    "typecheck":    "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.16.1"
+  },
+  "devDependencies": {
+    "prisma":     "^5.16.1",
+    "typescript": "^5.5.3",
+    "ts-node":    "^10.9.2",
+    "@types/node": "^20.14.0"
+  }
+}
